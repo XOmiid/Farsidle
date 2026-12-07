@@ -424,7 +424,7 @@ export default function RapBracket() {
             <div className="music-section-heading">
               <span className="music-step">پیش از شروع</span>
               <h2>یک سفر در رپ فارسی</h2>
-              <p>در هر سال ده ثانیه از آهنگ‌های فهرست اصلی را بشنو. بعد می‌توانی آهنگ‌های بیشتری گوش بدهی و برنده را انتخاب کنی.</p>
+              <p>آهنگ‌ها یکی‌یکی به فهرست هر سال اضافه می‌شوند. پیش‌نمایش ده‌ثانیه‌ای را گوش بده، دوباره پخش کن و برنده را انتخاب کن.</p>
             </div>
             <div className="music-roots-note">
               <strong>یادداشت ریشه‌ها</strong>
@@ -467,8 +467,7 @@ export default function RapBracket() {
         {game.phase === 'year' && currentYear && (
           <RapYearRound
             key={currentYear}
-            songs={RAP_BY_YEAR[currentYear]}
-            alternates={RAP_ALTERNATES_BY_YEAR[currentYear] ?? []}
+            songs={[...RAP_BY_YEAR[currentYear], ...(RAP_ALTERNATES_BY_YEAR[currentYear] ?? [])]}
             year={currentYear}
             yearIndex={currentIndex}
             yearCount={runYears.length}
@@ -571,7 +570,7 @@ export default function RapBracket() {
           <p>
             آهنگ‌ها بر اساس سال انتشار میلادی و تعداد بازدید ثبت‌شده در یوتیوب تا
             {' '}<bdi>{RAP_CHART_DATE}</bdi>{' '}مرتب شده‌اند. برای هر آهنگ، پربازدیدترین نسخهٔ پیدا‌شده با امکان پخش در سایت در نظر گرفته شده است.
-            از سال ۲۰۰۷ در فهرست اصلی هر سال حداکثر دو قطعه از هر هنرمند قرار دارد. گزینه‌های بیشتر در مرحلهٔ انتخاب همان سال در دسترس‌اند.
+            هر قطعه بر اساس نخستین انتشارش در فهرست آمده است. اگر آهنگی پیش از انتشار آلبوم به‌صورت تک‌آهنگ منتشر شده باشد، همان تاریخ نخست در نظر گرفته می‌شود.
           </p>
           <div>
             <a href="https://openaccess.city.ac.uk/id/eprint/4769/1/Migrating%20Musics%20Author%20Final%20Version%20Nooshin.pdf" target="_blank" rel="noreferrer">پژوهش دربارهٔ موسیقی مهاجر و رپ ایرانی ↗</a>

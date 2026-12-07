@@ -1,45 +1,143 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { RAP_AUDIO } from '@/data/music/rap-audio';
 
-const REVEAL_MS = 1450;
-const REEL_SECONDS = 10;
+const PREVIEW_SECONDS = 10;
 const REPLAY_SECONDS = 60;
-const CLIP_START = 20;
 const viewCount = new Intl.NumberFormat('fa-IR');
-let youtubeApi;
+let widgetScript;
 
-function loadYouTube() {
-  if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (!youtubeApi) {
-    youtubeApi = new Promise((resolve, reject) => {
+function loadWidget() {
+  if (window.SC?.Widget) return Promise.resolve(window.SC.Widget);
+  if (!widgetScript) {
+    widgetScript = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      const previous = window.onYouTubeIframeAPIReady;
-      function finish(error) {
+      script.src = 'https://w.soundcloud.com/player/api.js';
+      const timeout = window.setTimeout(fail, 8000);
+      function fail() {
         window.clearTimeout(timeout);
-        window.onYouTubeIframeAPIReady = previous;
-        if (error) {
-          script.remove();
-          reject(error);
-        } else {
-          resolve(window.YT);
-        }
+        script.remove();
+        reject(new Error('Audio player unavailable'));
       }
-      const timeout = window.setTimeout(() => finish(new Error('YouTube timed out')), 8500);
-      window.onYouTubeIframeAPIReady = () => {
-        finish();
-        previous?.();
+      script.onerror = fail;
+      script.onload = () => {
+        if (!window.SC?.Widget) return fail();
+        window.clearTimeout(timeout);
+        resolve(window.SC.Widget);
       };
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.onerror = () => finish(new Error('YouTube could not load'));
       document.head.append(script);
     }).catch((error) => {
-      youtubeApi = undefined;
+      widgetScript = undefined;
       throw error;
     });
   }
-  return youtubeApi;
+  return widgetScript;
+}
+
+function AudioClip({ clip, onFinish, onStatus, onTime }) {
+  const frame = useRef(null);
+
+  useLayoutEffect(() => {
+    let disposed = false;
+    let widget;
+    let events;
+    let lastProgress;
+    let start;
+    let seeking = false;
+    let hasProgress = false;
+
+    function finish(status) {
+      if (disposed) return;
+      onFinish(clip, status);
+    }
+
+    const check = window.setInterval(() => {
+      if (hasProgress && performance.now() - lastProgress > 14000) finish('error');
+    }, 1000);
+    const readyTimeout = window.setTimeout(() => finish('error'), 12000);
+    let playTimeout;
+    loadWidget().then((Widget) => {
+      if (disposed) return;
+      widget = Widget(frame.current);
+      events = Widget.Events;
+      widget.bind(events.READY, () => {
+        window.clearTimeout(readyTimeout);
+        widget.getDuration((millis) => {
+          if (disposed) return;
+          start = Math.min(clip.source.start * 1000, Math.max(0, millis - PREVIEW_SECONDS * 1000));
+          if (start > 0) widget.seekTo(start);
+          widget.play();
+          playTimeout = window.setTimeout(() => {
+            if (!hasProgress) onStatus(clip, 'blocked');
+          }, 4000);
+        });
+      });
+      widget.bind(events.PLAY_PROGRESS, ({ currentPosition }) => {
+        if (disposed || start === undefined) return;
+        if (currentPosition + 800 < start) {
+          // Some browsers defer an initial seek until the first playback event.
+          if (!seeking) {
+            seeking = true;
+            widget.seekTo(start);
+          }
+          return;
+        }
+        if (!hasProgress) {
+          hasProgress = true;
+          window.clearTimeout(playTimeout);
+          onStatus(clip, 'playing');
+        }
+        lastProgress = performance.now();
+        const elapsed = Math.max(0, (currentPosition - start) / 1000);
+        onTime(clip, Math.min(clip.seconds, Math.floor(elapsed)));
+        if (elapsed >= clip.seconds) finish('done');
+      });
+      widget.bind(events.PAUSE, () => {
+        if (hasProgress) {
+          hasProgress = false;
+          onStatus(clip, 'paused');
+        }
+      });
+      widget.bind(events.ERROR, () => finish('error'));
+      widget.bind(events.FINISH, () => finish('done'));
+    }).catch(() => finish('error'));
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(readyTimeout);
+      window.clearTimeout(playTimeout);
+      window.clearInterval(check);
+      if (widget) {
+        for (const event of [events.READY, events.PLAY_PROGRESS, events.PAUSE, events.ERROR, events.FINISH]) {
+          widget.unbind(event);
+        }
+      }
+    };
+  }, [clip, onFinish, onStatus, onTime]);
+
+  const options = new URLSearchParams({
+    url: 'https://api.soundcloud.com/tracks/' + clip.source.trackId,
+    auto_play: 'false',
+    visual: 'false',
+    show_artwork: 'false',
+    show_comments: 'false',
+    show_related: 'false',
+    show_reposts: 'false',
+    show_teaser: 'false',
+  });
+
+  return (
+    <iframe
+      ref={frame}
+      src={'https://w.soundcloud.com/player/?' + options.toString()}
+      title={'پخش صوتی ' + clip.song.title + ' در SoundCloud'}
+      allow="autoplay"
+      width="100%"
+      height="120"
+    />
+  );
 }
 
 function Cover({ song }) {
@@ -55,264 +153,165 @@ function Cover({ song }) {
   );
 }
 
-function VoteGrid({ songs, onPlay, onPick }) {
-  return (
-    <div className="music-vote-grid">
-      {songs.map((entry) => (
-        <article className="music-vote-card" key={entry.id}>
-          <Cover song={entry} />
-          <div dir="ltr">
-            <h3>{entry.title}</h3>
-            <p>{entry.artist}</p>
-            <p dir="rtl" className="music-vote-views">{viewCount.format(entry.views)} بازدید در یوتیوب</p>
-          </div>
-          <div className="music-vote-actions">
-            <button type="button" className="music-stage-button" onClick={() => onPlay(entry)} aria-label={'پخش ' + entry.title}>
-              ▶ <span>۱ دقیقه</span>
-            </button>
-            <button type="button" className="music-stage-button music-stage-pick" onClick={() => onPick(entry.id)}>انتخاب</button>
-          </div>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-export default function RapYearRound({ songs, alternates, year, yearIndex, yearCount, onPick, onReset }) {
-  const [stage, setStage] = useState('reveal');
+export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick, onReset }) {
   const [index, setIndex] = useState(0);
-  const [replay, setReplay] = useState(null);
-  const [playerReady, setPlayerReady] = useState(false);
-  const [playerAttempt, setPlayerAttempt] = useState(0);
-  const [status, setStatus] = useState('loading');
-  const [seconds, setSeconds] = useState(0);
-  const [sourceIndex, setSourceIndex] = useState(0);
+  const [playback, setPlayback] = useState(null);
+  const [idle, setIdle] = useState(null);
   const round = useRef(null);
-  const host = useRef(null);
-  const nowPlaying = useRef(null);
-  const player = useRef(null);
-  const active = useRef(null);
-  const song = stage === 'reel' ? songs[index] : replay;
-  const sources = song?.videos;
-  const video = sources?.[sourceIndex];
-  const duration = stage === 'reel' ? REEL_SECONDS : REPLAY_SECONDS;
+  const activeCard = useRef(null);
+  const currentClip = useRef(null);
+  const sequence = useRef(0);
+  const revealing = index < songs.length;
+  const song = songs[index];
+  const hasPreviews = songs.some((entry) => RAP_AUDIO[entry.id]);
 
   useEffect(() => {
     round.current?.scrollIntoView({ block: 'start' });
-    const timer = window.setTimeout(() => setStage('reel'), REVEAL_MS);
-    return () => window.clearTimeout(timer);
+  }, []);
+
+  const startClip = useCallback((entry, seconds) => {
+    const source = RAP_AUDIO[entry.id];
+    if (!source) {
+      setIdle(entry.id);
+      return;
+    }
+    const clip = { key: sequence.current++, song: entry, source, seconds };
+    currentClip.current = clip;
+    setPlayback({ clip, status: 'loading', elapsed: 0 });
   }, []);
 
   useEffect(() => {
-    let disposed = false;
-    const target = document.createElement('div');
-    host.current.replaceChildren(target);
-    let instance;
-    const readyTimeout = window.setTimeout(() => {
-      if (!disposed) setStatus('error');
-    }, 10500);
-    loadYouTube().then((api) => {
-      if (disposed) return;
-      instance = new api.Player(target, {
-        playerVars: { playsinline: 1, rel: 0, origin: window.location.origin },
-        events: {
-          onReady(event) {
-            if (disposed) return;
-            window.clearTimeout(readyTimeout);
-            player.current = event.target;
-            event.target.getIframe().title = 'پخش آهنگ در YouTube';
-            setPlayerReady(true);
-          },
-          onStateChange(event) {
-            const clip = active.current;
-            if (!clip || disposed) return;
-            if (event.data === api.PlayerState.PLAYING) {
-              clip.started = true;
-              clip.blocked = false;
-              setStatus('playing');
-            } else if (event.data === api.PlayerState.BUFFERING) {
-              setStatus('loading');
-            } else if (event.data === api.PlayerState.ENDED && clip.started) {
-              clip.finish();
-            }
-          },
-          onAutoplayBlocked() {
-            if (!disposed && active.current) {
-              active.current.blocked = true;
-              setStatus('blocked');
-            }
-          },
-          onError() {
-            if (!disposed) active.current?.fail();
-          },
-        },
-      });
-    }).catch(() => {
-      if (!disposed) setStatus('error');
-    });
-    return () => {
-      disposed = true;
-      window.clearTimeout(readyTimeout);
-      player.current = null;
-      instance?.destroy();
-      target.remove();
-    };
-  }, [playerAttempt]);
+    if (!song) return;
+    const timer = window.setTimeout(() => {
+      startClip(song, PREVIEW_SECONDS);
+      activeCard.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [song, startClip]);
 
   useEffect(() => {
-    if (!playerReady || !video || !player.current) return undefined;
-    const instance = player.current;
-    function finish() {
-      if (active.current !== clip) return;
-      active.current = null;
-      instance.pauseVideo();
-      setSeconds(0);
-      setSourceIndex(0);
-      setStatus('loading');
-      if (stage !== 'reel') {
-        setReplay(null);
-      } else if (index + 1 === songs.length) {
-        setStage('vote');
-      } else {
-        setIndex(index + 1);
-      }
-    }
-    function fail() {
-      if (active.current !== clip) return;
-      active.current = null;
-      instance.stopVideo();
-      setSeconds(0);
-      if (sourceIndex + 1 < sources.length) setSourceIndex(sourceIndex + 1);
-      else setStatus('error');
-    }
-    const clip = { started: false, blocked: false, finish, fail };
-    let lastTime = 0;
-    let lastProgress = performance.now();
-    active.current = clip;
-    instance.loadVideoById({ videoId: video, startSeconds: CLIP_START, endSeconds: CLIP_START + duration });
-    const timer = window.setInterval(() => {
-      if (active.current !== clip || clip.blocked) return;
-      const time = Math.max(0, instance.getCurrentTime() - CLIP_START);
-      if (clip.started && time > lastTime) {
-        lastTime = time;
-        lastProgress = performance.now();
-        if (time >= duration - 0.1) finish();
-        else setSeconds(time);
-      } else if (instance.getPlayerState() !== 2 && performance.now() - lastProgress >= 14000) {
-        fail();
-      }
-    }, 100);
-    return () => {
-      window.clearInterval(timer);
-      if (active.current === clip) active.current = null;
-      if (player.current === instance) instance.stopVideo();
-    };
-  }, [playerReady, video, duration, index, stage, songs.length, sources, sourceIndex]);
+    if (!song || idle !== song.id) return;
+    const timer = window.setTimeout(() => setIndex((next) => next + 1), 640);
+    return () => window.clearTimeout(timer);
+  }, [idle, song]);
 
-  function skip() {
-    active.current = null;
-    player.current?.stopVideo();
-    setSeconds(0);
-    setSourceIndex(0);
-    setStatus(playerReady ? 'loading' : status);
-    if (index + 1 < songs.length) setIndex(index + 1);
-    else setStage('vote');
+  const updateStatus = useCallback((clip, status) => {
+    if (currentClip.current !== clip) return;
+    setPlayback((previous) => previous?.clip === clip ? { ...previous, status } : previous);
+  }, []);
+
+  const updateTime = useCallback((clip, elapsed) => {
+    if (currentClip.current !== clip) return;
+    setPlayback((previous) => previous?.clip === clip && previous.elapsed !== elapsed ? { ...previous, elapsed } : previous);
+  }, []);
+
+  const finishClip = useCallback((clip, status) => {
+    if (currentClip.current !== clip) return;
+    currentClip.current = null;
+    setPlayback(null);
+    setIdle(status === 'error' ? clip.song.id : null);
+    if (clip.seconds === PREVIEW_SECONDS && status !== 'error') setIndex((next) => next + 1);
+  }, []);
+
+  function stopClip() {
+    currentClip.current = null;
+    setPlayback(null);
+    setIdle(null);
   }
 
-  function retry() {
-    setSeconds(0);
-    setStatus(status === 'blocked' ? 'blocked' : 'loading');
-    if (!playerReady) {
-      setPlayerAttempt((attempt) => attempt + 1);
-    } else if (status === 'blocked') {
-      player.current?.playVideo();
-    } else {
-      setPlayerReady(false);
-      setSourceIndex(0);
-      setPlayerAttempt((attempt) => attempt + 1);
-    }
+  function skipPreview() {
+    stopClip();
+    setIndex((next) => Math.min(next + 1, songs.length));
   }
 
-  useEffect(() => {
-    if (replay) nowPlaying.current?.scrollIntoView({ block: 'center' });
-  }, [replay]);
+  function showBallot() {
+    stopClip();
+    setIndex(songs.length);
+    round.current?.scrollIntoView({ block: 'start' });
+  }
 
-  function playPreview(nextSong) {
-    if (nextSong && replay?.id === nextSong.id) return;
-    active.current = null;
-    player.current?.stopVideo();
-    setReplay(nextSong);
-    setSeconds(0);
-    setSourceIndex(0);
-    setStatus(playerReady ? 'loading' : status);
+  function replay(entry) {
+    const isPlaying = currentClip.current?.song.id === entry.id;
+    stopClip();
+    if (!isPlaying) {
+      startClip(entry, REPLAY_SECONDS);
+      round.current?.scrollIntoView({ block: 'start' });
+    }
   }
 
   return (
-    <section ref={round} className={'music-round-stage music-round-stage--' + stage} aria-label={'انتخاب رپ سال ' + year}>
-      {stage === 'reveal' && (
-        <div className="music-year-reveal" role="status">
-          <span>رپ فارسی</span>
-          <strong dir="ltr">{year}</strong>
-        </div>
-      )}
-      {stage === 'reel' && (
-        <header className="music-reel-heading">
-          <b dir="ltr">{year}</b>
-          <span>آهنگ {index + 1} از {songs.length}</span>
-        </header>
-      )}
-      {stage === 'vote' && (
-        <header className="music-stage-vote-heading">
-          <p>سال {yearIndex + 1} از {yearCount}</p>
+    <section ref={round} className="music-round-stage" aria-label={'انتخاب رپ سال ' + year}>
+      <header className="music-round-heading">
+        <div>
+          <p>سال {viewCount.format(yearIndex + 1)} از {viewCount.format(yearCount)}</p>
           <h2>انتخاب سال <bdi>{year}</bdi></h2>
-          <p>یک آهنگ را برای فهرست نهایی‌ات انتخاب کن.</p>
-        </header>
-      )}
-      {song && (
-        <div className="music-stage-now" key={song.id} ref={nowPlaying}>
-          <Cover song={song} />
-          <div dir="ltr">
-            <h3>{song.title}</h3>
-            <p>{song.artist}</p>
-          </div>
         </div>
-      )}
-      <div className="music-stage-player" hidden={!song || !video}>
-        <div className="music-video-frame" ref={host} />
-        <progress aria-label="زمان پخش" max={duration} value={seconds} />
-      </div>
-      {song && (
-        <div className="music-stage-controls">
-          {status === 'blocked' || status === 'error' ? (
-            <button className="music-stage-button" type="button" onClick={retry}>
-              {status === 'blocked' ? '▶ شروع پخش' : 'تلاش دوباره برای پخش'}
+        {revealing && (
+          <button className="music-stage-button" type="button" onClick={showBallot}>نمایش همهٔ آهنگ‌ها</button>
+        )}
+      </header>
+      {playback && (
+        <div className="music-audio-dock">
+          <div className="music-audio-heading">
+            <bdi>{playback.clip.song.title}</bdi>
+            <button className="music-stage-button" type="button" onClick={revealing ? skipPreview : stopClip}>
+              {revealing ? 'آهنگ بعدی' : 'توقف پخش'}
             </button>
-          ) : status === 'loading' ? (
-            <p role="status">در حال آماده‌سازی پخش…</p>
-          ) : null}
-          {stage === 'reel' ? (
-            <button className="music-stage-button" type="button" onClick={skip}>رد کردن آهنگ ←</button>
-          ) : (
-            <button className="music-stage-button" type="button" onClick={() => playPreview(null)}>توقف پخش</button>
-          )}
+          </div>
+          <AudioClip
+            key={playback.clip.key}
+            clip={playback.clip}
+            onFinish={finishClip}
+            onStatus={updateStatus}
+            onTime={updateTime}
+          />
+          <progress aria-label="زمان پخش" max={playback.clip.seconds} value={playback.elapsed} />
+          {playback.status === 'blocked' && <p role="status">برای شروع صدا، دکمهٔ پخش را بزن.</p>}
         </div>
       )}
-      {stage === 'vote' && (
-        <>
-          <VoteGrid songs={songs} onPlay={playPreview} onPick={onPick} />
-          {alternates.length > 0 && (
-            <section className="music-alternate-picks" aria-labelledby="music-alternate-heading">
-              <header className="music-stage-vote-heading">
-                <h3 id="music-alternate-heading">گزینه‌های بیشتر</h3>
-                <p>این آهنگ‌ها را هم می‌توانی گوش بدهی و به‌عنوان برندهٔ سال انتخاب کنی.</p>
-              </header>
-              <VoteGrid songs={alternates} onPlay={playPreview} onPick={onPick} />
-            </section>
-          )}
-          <button type="button" className="music-text-button music-round-reset" onClick={onReset}>شروع دوباره</button>
-        </>
-      )}
+      {!hasPreviews && <p className="music-audio-message">برای این سال هنوز پیش‌نمایش صوتی در دسترس نیست.</p>}
+      {hasPreviews && idle && !revealing && <p role="status" className="music-audio-message">پخش این قطعه در دسترس نیست.</p>}
+      <div className="music-vote-grid">
+        {songs.slice(0, revealing ? index + 1 : songs.length).map((entry) => {
+          const active = revealing ? song.id === entry.id : playback?.clip.song.id === entry.id;
+          const available = Boolean(RAP_AUDIO[entry.id]);
+          return (
+            <article
+              className={'music-vote-card' + (active ? ' is-active' : '')}
+              key={entry.id}
+              ref={revealing && active ? activeCard : undefined}
+            >
+              <div className="music-vote-cover">
+                <Cover song={entry} />
+                <button
+                  type="button"
+                  className="music-card-play"
+                  onClick={() => replay(entry)}
+                  disabled={!available || revealing}
+                  aria-label={(active ? 'توقف ' : 'پخش ') + entry.title}
+                  title={available ? 'پخش دوباره' : 'پیش‌نمایش صوتی موجود نیست'}
+                >
+                  <span aria-hidden="true">{active && !revealing ? '■' : '▶'}</span>
+                </button>
+              </div>
+              <div className="music-vote-track" dir="ltr">
+                <h3>{entry.title}</h3>
+                <p>{entry.artist}</p>
+                {!available && <small dir="rtl">پیش‌نمایش صوتی موجود نیست</small>}
+              </div>
+              <button
+                type="button"
+                className="music-stage-button music-stage-pick"
+                disabled={revealing}
+                onClick={() => onPick(entry.id)}
+              >
+                انتخاب
+              </button>
+            </article>
+          );
+        })}
+      </div>
+      <button type="button" className="music-text-button music-round-reset" onClick={onReset}>شروع دوباره</button>
     </section>
   );
 }
-
