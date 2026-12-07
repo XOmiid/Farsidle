@@ -5,7 +5,7 @@ export const metadata = {
   metadataBase: new URL('https://farsidle.com'),
   title: { default: 'فارسیدل — خانه بازی های کلمه ای فارسی', template: '%s | فارسیدل' },
   description:
-    'خانهٔ بازی‌های روزانهٔ فارسی. فارسیدل کلاسیک: وردل، فکتل، رنگدل، کوردل، مموریدل، تیمدل و مینی‌جدول.',
+    'خانهٔ بازی‌های روزانهٔ فارسی؛ از فارسیدل کلاسیک تا موسیقی و بازی‌های چندنفره.',
   openGraph: { siteName: 'فارسیدل', locale: 'fa_IR', type: 'website' },
   robots: { index: true, follow: true },
 };

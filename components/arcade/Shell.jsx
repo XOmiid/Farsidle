@@ -11,6 +11,7 @@ const NAV = [
   { href: '/classic', name: 'کلاسیک', icon: 'collection' },
   { href: '/galactic', name: 'کهکشانی', icon: 'star' },
   { href: '/name-family', name: 'اسم‌وفامیل', icon: 'collection' },
+  { href: '/music', name: 'موسیقی', icon: 'sound' },
   { href: '/leaderboard', name: 'برترین‌ها', icon: 'trophy' },
   { href: '/profile', name: 'پروفایل', icon: 'user' },
 ];
@@ -85,7 +86,8 @@ export default function Shell({ children, back, title, help }) {
             key={item.href}
             href={item.href}
             className={
-              path === item.href || (item.href === '/classic' && path.startsWith('/classic/'))
+              path === item.href ||
+              (item.href !== '/' && path.startsWith(item.href + '/'))
                 ? 'active'
                 : ''
             }

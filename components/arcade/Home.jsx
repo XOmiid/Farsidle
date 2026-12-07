@@ -80,6 +80,16 @@ export default function Home() {
           ۱۱<small>۲ تا ۸ نفر</small>
         </div>
       </Link>
+      <Link href="/music" className="music-home-card">
+        <span className="music-home-mark" aria-hidden="true">♫</span>
+        <div>
+          <span className="g-kicker">موسیقی فارسی · تازه</span>
+          <h2>انتخاب رپ سال</h2>
+          <p>از ۲۰۰۴ شروع کن، برندهٔ هر سال را انتخاب کن و سه آهنگ برترت را بساز.</p>
+          <span className="g-home-cta">رفتن به موسیقی ←</span>
+        </div>
+        <span className="music-home-years" dir="ltr">2004 — 2026</span>
+      </Link>
     </Shell>
   );
 }
