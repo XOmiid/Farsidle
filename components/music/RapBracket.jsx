@@ -3,17 +3,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import RapYearRound from './RapYearRound';
-import { RAP_MEDIA } from '@/data/music/rap-media';
 import Shell from '@/components/arcade/Shell';
 import { useArcade } from '@/components/arcade/Provider';
-import { RAP_BY_YEAR, RAP_YEARS, RAP_SONGS } from '@/data/music/rap-catalog';
+import { RAP_BY_YEAR, RAP_YEARS, RAP_SONGS, RAP_CHART_DATE } from '@/data/music/rap-catalog';
 
 const STORAGE_KEY = 'farsidle:music:persian-rap:v1';
-const EMPTY = { phase: 'intro', name: '', winners: {}, top3: ['', '', ''] };
+const FIRST_YEAR = RAP_YEARS[0];
+const EMPTY = { phase: 'intro', name: '', startYear: FIRST_YEAR, winners: {}, top3: [] };
+const rankLabels = ['اول', 'دوم', 'سوم'];
+
+function yearsFrom(year) {
+  return RAP_YEARS.slice(Math.max(0, RAP_YEARS.indexOf(year)));
+}
 const songById = new Map(RAP_SONGS.map((song) => [song.id, song]));
-const playableByYear = Object.fromEntries(
-  RAP_YEARS.map((year) => [year, RAP_BY_YEAR[year].filter((song) => RAP_MEDIA[song.id]?.length)]),
-);
 const cleanName = (name) => String(name || '').trim().slice(0, 24);
 
 function toBase64Url(value) {
@@ -29,17 +31,24 @@ function fromBase64Url(value) {
     const binary = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     const parsed = JSON.parse(new TextDecoder().decode(bytes));
-    if (parsed.version !== 1 || !Array.isArray(parsed.winners) || !Array.isArray(parsed.top3))
+    if (![1, 2].includes(parsed.version) || !Array.isArray(parsed.winners) || !Array.isArray(parsed.top3))
       return null;
+    const runYears = yearsFrom(parsed.version === 2 ? parsed.startYear : FIRST_YEAR);
     const winners = Object.fromEntries(
       parsed.winners
         .filter((id) => typeof id === 'string' && songById.has(id))
         .map((id) => [songById.get(id).year, id]),
     );
-    const top3 = parsed.top3.map((id) => (songById.has(id) ? id : ''));
+    const rankCount = Math.min(3, runYears.length);
+    const top3 = parsed.top3;
+    if (!runYears.every((year) => winners[year]) ||
+        top3.length !== rankCount ||
+        new Set(top3).size !== rankCount ||
+        !top3.every((id) => runYears.some((year) => winners[year] === id))) return null;
     return {
       phase: 'result',
       name: cleanName(parsed.name),
+      startYear: runYears[0],
       winners,
       top3,
       shared: true,
@@ -81,7 +90,7 @@ async function makeCardBlob(name, top3) {
   ctx.fillText('FARSIDLE  /  PERSIAN RAP', 94, 138);
   ctx.fillStyle = '#f4f0e8';
   ctx.font = '700 62px Vazirmatn, sans-serif';
-  ctx.fillText('My Persian rap top 3', 94, 275);
+  ctx.fillText('My Persian rap top ' + top3.length, 94, 275);
   ctx.fillStyle = '#b8c2c9';
   ctx.font = '500 31px Vazirmatn, sans-serif';
   ctx.textAlign = 'right';
@@ -124,18 +133,25 @@ export default function RapBracket() {
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState('');
   const [shareView, setShareView] = useState(false);
+  const [chosenYear, setChosenYear] = useState(FIRST_YEAR);
   const [reviewYear, setReviewYear] = useState(null);
-  const winners = useMemo(() => winnerList(game.winners), [game.winners]);
-  const currentIndex = RAP_YEARS.findIndex((year) => reviewYear ? year === reviewYear : !game.winners?.[year]);
-  const currentYear = RAP_YEARS[currentIndex];
-  const top3Songs = (game.top3 || []).map((id) => songById.get(id)).filter(Boolean);
+  const runYears = useMemo(() => yearsFrom(game.startYear), [game.startYear]);
+  const winners = useMemo(
+    () => winnerList(game.winners).filter((song) => runYears.includes(song.year)),
+    [game.winners, runYears],
+  );
+  const currentIndex = runYears.findIndex((year) => (reviewYear ? year === reviewYear : !game.winners?.[year]));
+  const currentYear = runYears[currentIndex];
+  const rankCount = Math.min(3, runYears.length);
+  const rankedSongs = (game.top3 || []).map((id) => songById.get(id)).filter(Boolean);
+  const shareText = cleanName(game.name) + ' انتخاب‌هایش از رپ فارسی را ثبت کرد.';
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const query = new URLSearchParams(window.location.search);
       const shared = query.get('share');
       if (shared) {
         const decoded = fromBase64Url(shared);
-        if (decoded && RAP_YEARS.every((year) => decoded.winners[year])) {
+        if (decoded) {
           setGame(decoded);
           setShareView(true);
           setReady(true);
@@ -154,7 +170,8 @@ export default function RapBracket() {
           setGame({
             ...EMPTY,
             ...saved.game,
-            phase: saved.game.phase === 'result' || (saved.game.phase === 'year' && RAP_YEARS.every((year) => saved.game.winners[year]))
+            startYear: yearsFrom(saved.game.startYear)[0],
+            phase: (saved.game.phase === 'result' && yearsFrom(saved.game.startYear).length > 1) || (saved.game.phase === 'year' && yearsFrom(saved.game.startYear).every((year) => saved.game.winners[year]))
               ? 'rank'
               : saved.game.phase,
           });
@@ -184,11 +201,13 @@ export default function RapBracket() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  function startGame() {
+  function startGame(year) {
+    if (!ready) return;
     setShareView(false);
     setGame((old) => ({
-      ...old,
+      ...EMPTY,
       phase: 'year',
+      startYear: year,
       name: cleanName(old.name) || cleanName(player?.name) || 'بازیکن',
     }));
     window.history.replaceState(null, '', window.location.pathname);
@@ -198,12 +217,12 @@ export default function RapBracket() {
     setReviewYear(null);
     setGame((old) => {
       const nextWinners = { ...old.winners, [currentYear]: songId };
-      const finished = RAP_YEARS.every((year) => nextWinners[year]);
+      const finished = runYears.every((year) => nextWinners[year]);
       return {
         ...old,
         winners: nextWinners,
-        phase: finished ? 'rank' : 'year',
-        top3: finished ? old.top3 : ['', '', ''],
+        phase: finished ? (rankCount === 1 ? 'result' : 'rank') : 'year',
+        top3: finished && rankCount === 1 ? [songId] : Array(rankCount).fill(''),
       };
     });
   }
@@ -217,34 +236,36 @@ export default function RapBracket() {
   }
 
   function allRanked() {
-    return game.top3?.length === 3 && game.top3.every(Boolean) && new Set(game.top3).size === 3;
+    return game.top3?.length === rankCount && game.top3.every((id) => winners.some((song) => song.id === id)) && new Set(game.top3).size === rankCount;
   }
 
   function finishRanking() {
-    if (!allRanked()) return setToast('سه انتخاب متفاوت را برای جایگاه‌های اول تا سوم مشخص کن.');
+    if (!allRanked()) return setToast('برای هر جایگاه یک آهنگ متفاوت انتخاب کن.');
     setShareView(false);
     setGame((old) => ({ ...old, phase: 'result' }));
   }
 
   function editPicks() {
     setShareView(false);
-    setReviewYear(RAP_YEARS.at(-1));
-    setGame((old) => ({ ...old, phase: 'year', top3: ['', '', ''] }));
+    setReviewYear(runYears.at(-1));
+    setGame((old) => ({ ...old, phase: 'year', top3: Array(rankCount).fill('') }));
   }
 
   function resetGame() {
     const name = cleanName(game.name) || cleanName(player?.name) || '';
     setShareView(false);
     setReviewYear(null);
+    setChosenYear(FIRST_YEAR);
     setGame({ ...EMPTY, name });
     window.history.replaceState(null, '', window.location.pathname);
   }
 
   function makeShareUrl() {
     const payload = {
-      version: 1,
+      version: 2,
       name: cleanName(game.name) || 'بازیکن',
-      winners: RAP_YEARS.map((year) => game.winners[year]),
+      startYear: game.startYear,
+      winners: runYears.map((year) => game.winners[year]),
       top3: game.top3,
     };
     const url = new URL(window.location.href);
@@ -255,7 +276,7 @@ export default function RapBracket() {
   async function shareResults() {
     try {
       const url = makeShareUrl();
-      const text = cleanName(game.name) + ' سه آهنگ برتر رپ فارسی‌اش را انتخاب کرد.';
+      const text = shareText;
       if (navigator.share) await navigator.share({ title: 'انتخاب رپ سال فارسیدل', text, url });
       else {
         await navigator.clipboard.writeText(url);
@@ -268,12 +289,12 @@ export default function RapBracket() {
 
   async function shareToInstagram() {
     try {
-      const blob = await makeCardBlob(cleanName(game.name) || 'بازیکن', top3Songs);
+      const blob = await makeCardBlob(cleanName(game.name) || 'بازیکن', rankedSongs);
       if (!blob) throw new Error('Could not create image');
       const file = new File([blob], 'farsidle-persian-rap-top-3.png', { type: 'image/png' });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
-          title: 'سه آهنگ برتر رپ فارسی من',
+          title: 'انتخاب من از رپ فارسی',
           text: cleanName(game.name) + ' — انتخاب رپ سال فارسیدل',
           files: [file],
         });
@@ -300,7 +321,7 @@ export default function RapBracket() {
   }
 
   const xShare = () => {
-    const text = cleanName(game.name) + ' سه آهنگ برتر رپ فارسی‌اش را انتخاب کرد.';
+    const text = shareText;
     window.open(
       'https://twitter.com/intent/tweet?' +
         new URLSearchParams({ text, url: makeShareUrl() }).toString(),
@@ -357,31 +378,30 @@ export default function RapBracket() {
                 autoComplete="nickname"
               />
             </label>
-            <details className="music-sources">
-              <summary>دربارهٔ فهرست آهنگ‌ها</summary>
-              <p>
-                نامزدهای هر سال از یک فهرست سردبیری انتخاب شده‌اند. تعداد آن‌ها به نسخه‌های در دسترس برای پخش بستگی دارد.
-                آرشیو شنیده‌شدن آهنگ‌های قدیمی کامل نیست؛ فهرست‌های موجود بیشتر به RadioJavan و
-                سرویس‌های پخش امروزی تکیه دارند.
-              </p>
-              <div>
-                <a href="https://farsichart.com/persian-rap-songs-1380s" target="_blank" rel="noreferrer">آرشیو رپ فارسی دههٔ ۱۳۸۰ ↗</a>
-                <a href="https://farsichart.com/about" target="_blank" rel="noreferrer">روش رتبه‌بندی فارسی‌چارت ↗</a>
-              </div>
-            </details>
-            <button className="button music-primary" onClick={startGame} disabled={!ready}>
-              شروع از ۲۰۰۴ <span aria-hidden="true">←</span>
-            </button>
+            <div className="music-start-options">
+              <button className="button music-primary" onClick={() => startGame(FIRST_YEAR)} disabled={!ready}>
+                شروع از ابتدا · <bdi>{FIRST_YEAR}</bdi>
+              </button>
+              <form onSubmit={(event) => { event.preventDefault(); startGame(chosenYear); }}>
+                <label className="music-name-field">
+                  <span>سال شروع</span>
+                  <select value={chosenYear} onChange={(event) => setChosenYear(Number(event.target.value))}>
+                    {RAP_YEARS.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </label>
+                <button type="submit" className="button music-secondary" disabled={!ready}>شروع از این سال</button>
+              </form>
+            </div>
           </section>
         )}
 
         {game.phase === 'year' && currentYear && (
           <RapYearRound
             key={currentYear}
-            songs={playableByYear[currentYear]}
+            songs={RAP_BY_YEAR[currentYear]}
             year={currentYear}
             yearIndex={currentIndex}
-            yearCount={RAP_YEARS.length}
+            yearCount={runYears.length}
             onPick={chooseSong}
             onReset={resetGame}
           />
@@ -391,11 +411,11 @@ export default function RapBracket() {
           <section className="music-panel">
             <div className="music-section-heading">
               <span className="music-step">انتخاب نهایی</span>
-              <h2>سه آهنگ برتر همهٔ سال‌ها</h2>
-              <p>از میان برنده‌هایی که انتخاب کردی، جایگاه اول تا سوم را مشخص کن.</p>
+              <h2>{rankCount === 3 ? 'سه آهنگ برتر سال‌های انتخابی' : 'برندگان سال‌های انتخابی'}</h2>
+              <p>آهنگ‌ها را در جایگاه دلخواهت قرار بده.</p>
             </div>
             <div className="music-rank-list">
-              {['اول', 'دوم', 'سوم'].map((rank, index) => (
+              {rankLabels.slice(0, rankCount).map((rank, index) => (
                 <label className="music-rank-row" key={rank}>
                   <span className="music-rank-number">0{index + 1}</span>
                   <span className="music-rank-label">جایگاه {rank}</span>
@@ -410,15 +430,15 @@ export default function RapBracket() {
                 </label>
               ))}
             </div>
-            {top3Songs.length > 0 && (
+            {rankedSongs.length > 0 && (
               <div className="music-rank-preview">
-                {top3Songs.map((song, index) => (
+                {rankedSongs.map((song, index) => (
                   <div key={song.id}><b>0{index + 1}</b><span dir="ltr">{song.title}<small>{song.artist} · {song.year}</small></span></div>
                 ))}
               </div>
             )}
             <div className="music-rank-actions">
-              <button className="button music-primary" onClick={finishRanking} disabled={!allRanked()}>ثبت سه انتخاب</button>
+              <button className="button music-primary" onClick={finishRanking} disabled={!allRanked()}>ثبت نتیجه</button>
               <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب آخرین سال</button>
             </div>
           </section>
@@ -429,12 +449,12 @@ export default function RapBracket() {
             <div className="music-result-heading">
               <span className="music-step">نتیجهٔ انتخاب تو</span>
               <h2>رپ فارسی؛ به انتخاب {game.name || 'تو'}</h2>
-              {shareView && <p>این نتیجه با تو به اشتراک گذاشته شده است.</p>}
+              <p dir="ltr">{runYears.length === 1 ? runYears[0] : runYears[0] + ' – ' + runYears.at(-1)}</p>
             </div>
             <div className="music-podium">
-              {top3Songs.map((song, index) => (
+              {rankedSongs.map((song, index) => (
                 <article className={'music-podium-card rank-' + (index + 1)} key={song.id}>
-                  <span className="music-podium-rank">{['اول', 'دوم', 'سوم'][index]}</span>
+                  <span className="music-podium-rank">{rankLabels[index]}</span>
                   <strong dir="ltr">{song.title}</strong>
                   <span dir="ltr">{song.artist}</span>
                   <small dir="ltr">{song.year}</small>
@@ -446,7 +466,9 @@ export default function RapBracket() {
               {!shareView && <button className="button music-secondary" onClick={xShare}>انتشار در X</button>}
               {!shareView && <button className="button music-secondary" onClick={shareToInstagram}>اشتراک با Instagram</button>}
               {!shareView && <button className="music-text-button" onClick={copyShareLink}>کپی پیوند نتیجه</button>}
-              {shareView && <button className="button music-primary" onClick={resetGame}>ساخت انتخاب خودم</button>}
+              <button className={shareView ? 'button music-primary' : 'music-text-button'} onClick={resetGame}>
+                {shareView ? 'ساخت انتخاب خودم' : 'شروع دوباره'}
+              </button>
               {!shareView && <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب آخرین سال</button>}
             </div>
             <div className="music-winners-heading">
@@ -454,7 +476,7 @@ export default function RapBracket() {
               <span>{winners.length} انتخاب</span>
             </div>
             <div className="music-winners-grid">
-              {RAP_YEARS.map((year) => {
+              {runYears.map((year) => {
                 const song = songById.get(game.winners?.[year]);
                 if (!song) return null;
                 return <div className="music-winner-row" key={year}><b dir="ltr">{year}</b><span dir="ltr">{song.title}<small>{song.artist}</small></span></div>;
@@ -466,13 +488,14 @@ export default function RapBracket() {
         <details className="music-sources music-sources-footer">
           <summary>منابع و روش انتخاب نامزدها</summary>
           <p>
-            سال‌های آغازین رپ فارسی عمدتاً به شکل زیرزمینی و خارج از آرشیوهای پخش امروز منتشر شدند؛
-            بنابراین این نسخه نامزدهای منتخب را برای رأی‌گیری کنار هم می‌گذارد و ادعای رتبه‌بندی تاریخی قطعی ندارد.
+            آهنگ‌ها بر اساس سال انتشار میلادی و تعداد بازدید ثبت‌شده در یوتیوب تا
+            {' '}<bdi>{RAP_CHART_DATE}</bdi>{' '}مرتب شده‌اند. برای هر آهنگ، پربازدیدترین نسخهٔ پیدا‌شده با امکان پخش در سایت در نظر گرفته شده است.
+            آمار پلتفرم‌های دیگر در این رتبه‌بندی وارد نشده است. فهرست سال‌های ۲۰۰۴ و ۲۰۰۵ کوتاه‌تر است چون آرشیو آن‌ها کامل نیست.
           </p>
           <div>
             <a href="https://openaccess.city.ac.uk/id/eprint/4769/1/Migrating%20Musics%20Author%20Final%20Version%20Nooshin.pdf" target="_blank" rel="noreferrer">پژوهش دربارهٔ موسیقی مهاجر و رپ ایرانی ↗</a>
             <a href="https://farsichart.com/persian-rap-songs-1380s" target="_blank" rel="noreferrer">فارسی‌چارت: رپ دههٔ ۱۳۸۰ ↗</a>
-            <a href="https://farsichart.com/about" target="_blank" rel="noreferrer">روش شمارش پخش‌ها ↗</a>
+            <a href="https://www.farschart.com/top-tracks?period=lifetime&amp;platform=youtube&amp;genre=Hip-hop" target="_blank" rel="noreferrer">جدول بازدید رپ در یوتیوب ↗</a>
           </div>
         </details>
         <div className="music-back-link"><Link href="/">بازگشت به خانه</Link></div>

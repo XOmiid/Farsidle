@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import { RAP_MEDIA } from '@/data/music/rap-media';
 
 const REVEAL_MS = 1450;
 const REEL_SECONDS = 5;
 const REPLAY_SECONDS = 25;
 const CLIP_START = 20;
+const viewCount = new Intl.NumberFormat('fa-IR');
 let youtubeApi;
 
 function loadYouTube() {
@@ -44,7 +44,7 @@ function loadYouTube() {
 
 function Cover({ song }) {
   const [failed, setFailed] = useState(false);
-  const video = RAP_MEDIA[song.id]?.[0];
+  const video = song.videos[0];
   return (
     <div className="music-art" style={{ '--cover-hue': (song.year * 23 + Number(song.id.slice(-2)) * 41) % 360 }}>
       {video && !failed ? (
@@ -69,7 +69,7 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
   const player = useRef(null);
   const active = useRef(null);
   const song = stage === 'reel' ? songs[index] : replay;
-  const sources = song ? RAP_MEDIA[song.id] : undefined;
+  const sources = song?.videos;
   const video = sources?.[sourceIndex];
   const duration = stage === 'reel' ? REEL_SECONDS : REPLAY_SECONDS;
 
@@ -279,7 +279,11 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
             {songs.map((entry) => (
               <article className="music-vote-card" key={entry.id}>
                 <Cover song={entry} />
-                <div dir="ltr"><h3>{entry.title}</h3><p>{entry.artist}</p></div>
+                <div dir="ltr">
+                  <h3>{entry.title}</h3>
+                  <p>{entry.artist}</p>
+                  <p dir="rtl" className="music-vote-views">{viewCount.format(entry.views)} بازدید در یوتیوب</p>
+                </div>
                 <div className="music-vote-actions">
                   <button type="button" className="music-stage-button" onClick={() => playPreview(entry)} aria-label={'پخش ' + entry.title}>
                     ▶ <span>۲۵ ثانیه</span>
