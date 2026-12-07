@@ -155,9 +155,11 @@ function Cover({ song }) {
 }
 
 export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick, onReset }) {
+  const [roundYear, setRoundYear] = useState(year);
   const [index, setIndex] = useState(0);
   const [playback, setPlayback] = useState(null);
   const [idle, setIdle] = useState(null);
+  const [initialVideoId, setInitialVideoId] = useState(null);
   const round = useRef(null);
   const activeCard = useRef(null);
   const currentClip = useRef(null);
@@ -165,33 +167,48 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
   const revealing = index < songs.length;
   const song = songs[index];
 
-  useEffect(() => {
+  if (roundYear !== year) {
+    setRoundYear(year);
+    setIndex(0);
+    setPlayback(null);
+    setIdle(null);
+  }
+
+  useLayoutEffect(() => {
+    currentClip.current = null;
     round.current?.scrollIntoView({ block: 'start' });
+  }, [year]);
+
+  const queueClip = useCallback((clip) => {
+    currentClip.current = clip;
+    setPlayback({ clip, status: 'loading', elapsed: 0 });
+    if (clip.source.provider === 'youtube') {
+      setInitialVideoId((previous) => previous ?? clip.source.videoId);
+    }
   }, []);
 
   const startClip = useCallback((entry, seconds) => {
     const audio = RAP_AUDIO[entry.id];
     const sources = [
-      ...(audio ? [{ provider: 'soundcloud', ...audio }] : []),
       ...entry.videos.map((videoId) => ({ provider: 'youtube', videoId, start: 30 })),
+      ...(audio ? [{ provider: 'soundcloud', ...audio }] : []),
     ];
     if (!sources.length) {
       setIdle(entry.id);
       return;
     }
     const clip = { key: sequence.current++, song: entry, sources, source: sources[0], seconds };
-    currentClip.current = clip;
-    setPlayback({ clip, status: 'loading', elapsed: 0 });
-  }, []);
+    queueClip(clip);
+  }, [queueClip]);
 
   useEffect(() => {
     if (!song) return;
     const timer = window.setTimeout(() => {
       startClip(song, PREVIEW_SECONDS);
       activeCard.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    }, 160);
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [song, startClip]);
+  }, [song, startClip, year]);
 
   useEffect(() => {
     if (!song || idle !== song.id) return;
@@ -214,15 +231,14 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
     if (status === 'error' && clip.sources.length > 1) {
       const sources = clip.sources.slice(1);
       const retry = { ...clip, key: sequence.current++, sources, source: sources[0] };
-      currentClip.current = retry;
-      setPlayback({ clip: retry, status: 'loading', elapsed: 0 });
+      queueClip(retry);
       return;
     }
     currentClip.current = null;
     setPlayback(null);
     setIdle(status === 'error' ? clip.song.id : null);
     if (clip.seconds === PREVIEW_SECONDS && status !== 'error') setIndex((next) => next + 1);
-  }, []);
+  }, [queueClip]);
 
   function stopClip() {
     currentClip.current = null;
@@ -250,7 +266,8 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
     }
   }
 
-  const Player = playback?.clip.source.provider === 'youtube' ? YouTubeClip : AudioClip;
+  const youtubeClip = playback?.clip.source.provider === 'youtube' ? playback.clip : null;
+  const soundCloudClip = playback?.clip.source.provider === 'soundcloud' ? playback.clip : null;
 
   return (
     <section ref={round} className="music-round-stage" aria-label={'انتخاب رپ سال ' + year}>
@@ -263,25 +280,42 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
           <button className="music-stage-button" type="button" onClick={showBallot}>نمایش همهٔ آهنگ‌ها</button>
         )}
       </header>
-      {playback && (
-        <div className="music-audio-dock">
+      <div className="music-audio-dock" hidden={!playback}>
+        {playback && (
           <div className="music-audio-heading">
             <bdi>{playback.clip.song.title}</bdi>
             <button className="music-stage-button" type="button" onClick={revealing ? skipPreview : stopClip}>
               {revealing ? 'آهنگ بعدی' : 'توقف پخش'}
             </button>
           </div>
-          <Player
-            key={playback.clip.key}
-            clip={playback.clip}
+        )}
+        {initialVideoId && (
+          <YouTubeClip
+            initialVideoId={initialVideoId}
+            clip={youtubeClip}
             onFinish={finishClip}
             onStatus={updateStatus}
             onTime={updateTime}
           />
-          <progress aria-label="زمان پخش" max={playback.clip.seconds} value={playback.elapsed} />
-          {playback.status === 'blocked' && <p role="status">برای شروع صدا، دکمهٔ پخش را بزن.</p>}
-        </div>
-      )}
+        )}
+        {soundCloudClip && (
+          <AudioClip
+            key={soundCloudClip.key}
+            clip={soundCloudClip}
+            onFinish={finishClip}
+            onStatus={updateStatus}
+            onTime={updateTime}
+          />
+        )}
+        {playback && (
+          <>
+            <progress aria-label="زمان پخش" max={playback.clip.seconds} value={playback.elapsed} />
+            {playback.status === 'blocked' && (
+              <p role="status">برای فعال کردن صدا، یک بار دکمهٔ پخش را در پخش‌کننده بزن.</p>
+            )}
+          </>
+        )}
+      </div>
       {idle && !revealing && <p role="status" className="music-audio-message">پخش این قطعه انجام نشد. دوباره امتحان کن.</p>}
       <div className="music-vote-grid">
         {songs.slice(0, revealing ? index + 1 : songs.length).map((entry) => {

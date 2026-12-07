@@ -4,17 +4,22 @@ import { useRef, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { Icon } from './Art';
 import IranClock from './IranClock';
+import Wordmark from './Wordmark';
 import { useArcade } from './Provider';
 import { fa } from '@/lib/classic/rules.mjs';
 const NAV = [
   { href: '/', name: 'خانه', icon: 'home' },
   { href: '/classic', name: 'کلاسیک', icon: 'collection' },
-  { href: '/galactic', name: 'کهکشانی', icon: 'star' },
-  { href: '/name-family', name: 'اسم‌وفامیل', icon: 'collection' },
-  { href: '/music', name: 'موسیقی', icon: 'sound' },
+  { href: '/galactic', name: 'کهکشانی', icon: 'football' },
+  { href: '/name-family', name: 'اسم‌وفامیل', icon: 'list' },
+  { href: '/music', name: 'موسیقی', icon: 'music' },
   { href: '/leaderboard', name: 'برترین‌ها', icon: 'trophy' },
   { href: '/profile', name: 'پروفایل', icon: 'user' },
 ];
+function isCurrent(path, href) {
+  return path === href || (href !== '/' && path.startsWith(href + '/'));
+}
+
 export default function Shell({ children, back, title, help }) {
   const path = usePathname(),
     { player } = useArcade();
@@ -26,37 +31,27 @@ export default function Shell({ children, back, title, help }) {
       <header className="topbar">
         <div className="topbar-inner">
           <Link href="/" className="brand" aria-label="فارسیدل، خانه">
-            <span className="brand-mark">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            <span>
-              فارسیدل<span className="brand-caption">بازی‌های روزانهٔ فارسی</span>
-            </span>
+            <Wordmark />
           </Link>
           <nav className="desktop-nav" aria-label="منوی اصلی">
             {NAV.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={
-                  path === item.href || (item.href !== '/' && path.startsWith(item.href + '/'))
-                    ? 'active'
-                    : ''
-                }
+                aria-current={isCurrent(path, item.href) ? 'page' : undefined}
               >
                 {item.name}
               </Link>
             ))}
           </nav>
-          <Link className="wallet" href="/profile" aria-label="سکه‌ها و پروفایل">
-            <span className="coin">✦</span>
-            <span>{fa(player?.balance ?? 0)}</span>
-          </Link>
+          <div className="topbar-status">
+            <Link className="wallet" href="/profile" aria-label="سکه‌ها و پروفایل">
+              <span className="coin">✦</span>
+              <span>{fa(player?.balance ?? 0)}</span>
+            </Link>
+            <IranClock />
+          </div>
         </div>
-        <IranClock />
       </header>
       <main id="main" className="main-content">
         {back && (
@@ -74,23 +69,20 @@ export default function Shell({ children, back, title, help }) {
         )}
         {children}
       </main>
-      <footer className="footer">
-        <Link href="/" className="footer-brand">
-          فارسیدل<span>چند دقیقه بازی، هر روز</span>
-        </Link>
-        <span>خانه بازی های کلمه ای فارسی</span>
-      </footer>
+      {path !== '/' && (
+        <footer className="footer">
+          <Link href="/" className="footer-brand">
+            فارسیدل<span>چند دقیقه بازی، هر روز</span>
+          </Link>
+          <span>خانه بازی های کلمه ای فارسی</span>
+        </footer>
+      )}
       <nav className="bottom-nav" aria-label="ناوبری موبایل">
         {NAV.map((item) => (
           <Link
             key={item.href}
             href={item.href}
-            className={
-              path === item.href ||
-              (item.href !== '/' && path.startsWith(item.href + '/'))
-                ? 'active'
-                : ''
-            }
+            aria-current={isCurrent(path, item.href) ? 'page' : undefined}
           >
             <Icon name={item.icon} size={21} />
             <span>{item.name}</span>

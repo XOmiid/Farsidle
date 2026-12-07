@@ -3,6 +3,11 @@ export function Icon({ name, size = 22, ...props }) {
     clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
     home: 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
     collection: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+    football:
+      'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 8l4 3-1.6 4.6H9.6L8 11l4-3Zm0 0V3m4 8 4.6-1.5M14.4 15.6l2.8 4.2m-7.6-4.2-2.8 4.2M8 11l-4.6-1.5',
+    list: 'M4 3h16v18H4zM8 8h8m-8 4h8m-8 4h5',
+    music:
+      'M9 18V5l12-2v13M9 9l12-2M9 18a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0Zm12-2a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0Z',
     trophy: 'M8 3h8v7a4 4 0 0 1-8 0ZM8 5H4v3a4 4 0 0 0 4 4m8-7h4v3a4 4 0 0 1-4 4m-4 2v6m-4 1h8',
     user: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
     arrow: 'm14 5-7 7 7 7M7 12h14',

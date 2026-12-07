@@ -466,7 +466,6 @@ export default function RapBracket() {
 
         {game.phase === 'year' && currentYear && (
           <RapYearRound
-            key={currentYear}
             songs={[...RAP_BY_YEAR[currentYear], ...(RAP_ALTERNATES_BY_YEAR[currentYear] ?? [])]}
             year={currentYear}
             yearIndex={currentIndex}

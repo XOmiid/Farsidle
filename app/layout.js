@@ -3,13 +3,19 @@ import './globals.css';
 import { ArcadeProvider } from '@/components/arcade/Provider';
 export const metadata = {
   metadataBase: new URL('https://farsidle.com'),
-  title: { default: 'فارسیدل — خانه بازی های کلمه ای فارسی', template: '%s | فارسیدل' },
-  description:
-    'خانهٔ بازی‌های روزانهٔ فارسی؛ از فارسیدل کلاسیک تا موسیقی و بازی‌های چندنفره.',
+  title: {
+    default: 'فارسیدل — خانه بازی های کلمه ای فارسی',
+    template: '%s | فارسیدل',
+  },
+  description: 'خانهٔ بازی‌های روزانهٔ فارسی؛ از فارسیدل کلاسیک تا موسیقی و بازی‌های چندنفره.',
   openGraph: { siteName: 'فارسیدل', locale: 'fa_IR', type: 'website' },
   robots: { index: true, follow: true },
 };
-export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#182129' };
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#16181c',
+};
 export default function Layout({ children }) {
   return (
     <html lang="fa" dir="rtl" data-scroll-behavior="smooth">
