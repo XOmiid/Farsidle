@@ -284,14 +284,20 @@ const annualPicks = {
 };
 
 export const RAP_YEARS = Object.keys(annualPicks).map(Number);
-export const RAP_SONGS = RAP_YEARS.flatMap((year) =>
-  annualPicks[year].map(([title, artist], index) => ({
-    id: year + '-' + String(index + 1).padStart(2, '0'),
-    year,
-    title,
-    artist,
-  })),
-);
+export const RAP_SONGS = [
+  ...RAP_YEARS.flatMap((year) =>
+    annualPicks[year].map(([title, artist], index) => ({
+      id: year + '-' + String(index + 1).padStart(2, '0'),
+      year,
+      title,
+      artist,
+    })),
+  ),
+  { id: '2018-montage', year: 2018, title: 'Montage', artist: 'Erfan & Gdaal' },
+  { id: '2018-haleh-man-khoobeh', year: 2018, title: 'Haleh Man Khoobeh', artist: 'Erfan' },
+  { id: '2018-edalat', year: 2018, title: 'Edalat', artist: 'Gdaal & Erfan' },
+  { id: '2018-aghazadeh', year: 2018, title: 'Aghazadeh', artist: 'Erfan & Gdaal' },
+];
 export const RAP_BY_YEAR = Object.fromEntries(
   RAP_YEARS.map((year) => [year, RAP_SONGS.filter((song) => song.year === year)]),
 );

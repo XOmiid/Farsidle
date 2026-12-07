@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import RapYearRound from './RapYearRound';
+import { RAP_MEDIA } from '@/data/music/rap-media';
 import Shell from '@/components/arcade/Shell';
 import { useArcade } from '@/components/arcade/Provider';
 import { RAP_BY_YEAR, RAP_YEARS, RAP_SONGS } from '@/data/music/rap-catalog';
 
 const STORAGE_KEY = 'farsidle:music:persian-rap:v1';
 const EMPTY = { phase: 'intro', name: '', winners: {}, top3: ['', '', ''] };
-const NO_SONGS = Object.freeze([]);
 const songById = new Map(RAP_SONGS.map((song) => [song.id, song]));
+const playableByYear = Object.fromEntries(
+  RAP_YEARS.map((year) => [year, RAP_BY_YEAR[year].filter((song) => RAP_MEDIA[song.id]?.length)]),
+);
 const cleanName = (name) => String(name || '').trim().slice(0, 24);
 
 function toBase64Url(value) {
@@ -44,16 +47,6 @@ function fromBase64Url(value) {
   } catch {
     return null;
   }
-}
-
-function youtubeSearch(song) {
-  return 'https://www.youtube.com/results?search_query=' +
-    encodeURIComponent(song.artist + ' ' + song.title + ' Persian rap');
-}
-
-function soundcloudSearch(song) {
-  return 'https://soundcloud.com/search/sounds?q=' +
-    encodeURIComponent(song.artist + ' ' + song.title);
 }
 
 function winnerList(winners) {
@@ -131,45 +124,11 @@ export default function RapBracket() {
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState('');
   const [shareView, setShareView] = useState(false);
-  const [musicPreviews, setMusicPreviews] = useState({});
-  const [previewFailures, setPreviewFailures] = useState({});
-  const [activeSongId, setActiveSongId] = useState('');
-  const [alternateSources, setAlternateSources] = useState({});
+  const [reviewYear, setReviewYear] = useState(null);
   const winners = useMemo(() => winnerList(game.winners), [game.winners]);
-  const currentIndex = RAP_YEARS.findIndex((year) => !game.winners?.[year]);
-  const currentYear = RAP_YEARS[Math.max(0, currentIndex)];
-  const currentSongs = RAP_BY_YEAR[currentYear] || NO_SONGS;
-  const loadingPreviews = game.phase === 'year' && currentSongs.length > 0 &&
-    !currentSongs.every((song) => musicPreviews[song.id]) && !previewFailures[currentYear];
+  const currentIndex = RAP_YEARS.findIndex((year) => reviewYear ? year === reviewYear : !game.winners?.[year]);
+  const currentYear = RAP_YEARS[currentIndex];
   const top3Songs = (game.top3 || []).map((id) => songById.get(id)).filter(Boolean);
-  const completeCount = Object.keys(game.winners || {}).length;
-
-  useEffect(() => {
-    if (game.phase !== 'year' || !currentYear || !currentSongs.length) return undefined;
-    if (currentSongs.every((song) => musicPreviews[song.id])) return undefined;
-    if (previewFailures[currentYear]) return undefined;
-
-    let cancelled = false;
-    fetch('/api/music/previews?year=' + currentYear)
-      .then((response) => {
-        if (!response.ok) throw new Error('Preview search failed');
-        return response.json();
-      })
-      .then((result) => {
-        if (cancelled || !result?.previews) return;
-        setMusicPreviews((old) => ({ ...old, ...result.previews }));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPreviewFailures((old) => ({ ...old, [currentYear]: true }));
-        setToast('پخش درون‌صفحه‌ای فعلاً در دسترس نیست؛ می‌توانی ویدئو را جست‌وجو کنی.');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [game.phase, currentYear, currentSongs, musicPreviews, previewFailures]);
-
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const query = new URLSearchParams(window.location.search);
@@ -188,13 +147,16 @@ export default function RapBracket() {
         if (
           saved?.version === 1 &&
           saved?.game &&
+          saved.game.winners &&
           typeof saved.game.winners === 'object' &&
           Object.values(saved.game.winners).every((id) => typeof id === 'string' && songById.has(id))
         ) {
           setGame({
             ...EMPTY,
             ...saved.game,
-            phase: saved.game.phase === 'result' ? 'rank' : saved.game.phase,
+            phase: saved.game.phase === 'result' || (saved.game.phase === 'year' && RAP_YEARS.every((year) => saved.game.winners[year]))
+              ? 'rank'
+              : saved.game.phase,
           });
         }
       } catch {
@@ -233,7 +195,7 @@ export default function RapBracket() {
   }
 
   function chooseSong(songId) {
-    setActiveSongId('');
+    setReviewYear(null);
     setGame((old) => {
       const nextWinners = { ...old.winners, [currentYear]: songId };
       const finished = RAP_YEARS.every((year) => nextWinners[year]);
@@ -266,12 +228,14 @@ export default function RapBracket() {
 
   function editPicks() {
     setShareView(false);
+    setReviewYear(RAP_YEARS.at(-1));
     setGame((old) => ({ ...old, phase: 'year', top3: ['', '', ''] }));
   }
 
   function resetGame() {
     const name = cleanName(game.name) || cleanName(player?.name) || '';
     setShareView(false);
+    setReviewYear(null);
     setGame({ ...EMPTY, name });
     window.history.replaceState(null, '', window.location.pathname);
   }
@@ -348,7 +312,7 @@ export default function RapBracket() {
   return (
     <Shell>
       <div className="music-screen" dir="rtl">
-        <header className="music-hero">
+        {game.phase !== 'year' && <header className="music-hero">
           <div className="music-hero-copy">
             <span className="music-kicker">FARSIDLE / MUSIC</span>
             <h1>انتخاب رپ سال</h1>
@@ -363,14 +327,14 @@ export default function RapBracket() {
             <span>♫</span>
             <i />
           </div>
-        </header>
+        </header>}
 
         {game.phase === 'intro' && (
           <section className="music-panel music-intro-panel">
             <div className="music-section-heading">
               <span className="music-step">پیش از شروع</span>
               <h2>یک سفر در رپ فارسی</h2>
-              <p>در هر سال از میان ده نامزد، یک آهنگ را به‌عنوان انتخاب آن سال نگه دار.</p>
+              <p>در هر سال پنج ثانیه از هر نامزد را بشنو و یک آهنگ را انتخاب کن.</p>
             </div>
             <div className="music-roots-note">
               <strong>یادداشت ریشه‌ها</strong>
@@ -396,7 +360,7 @@ export default function RapBracket() {
             <details className="music-sources">
               <summary>دربارهٔ فهرست آهنگ‌ها</summary>
               <p>
-                این ده‌تایی‌ها نامزدهای آغازین و سردبیری‌اند، نه رتبه‌بندی قطعی همهٔ پلتفرم‌ها.
+                نامزدهای هر سال از یک فهرست سردبیری انتخاب شده‌اند. تعداد آن‌ها به نسخه‌های در دسترس برای پخش بستگی دارد.
                 آرشیو شنیده‌شدن آهنگ‌های قدیمی کامل نیست؛ فهرست‌های موجود بیشتر به RadioJavan و
                 سرویس‌های پخش امروزی تکیه دارند.
               </p>
@@ -412,113 +376,15 @@ export default function RapBracket() {
         )}
 
         {game.phase === 'year' && currentYear && (
-          <section className="music-panel">
-            <div className="music-round-heading">
-              <div>
-                <span className="music-step">انتخاب سال {RAP_YEARS[Math.max(0, currentIndex)]}</span>
-                <h2 dir="ltr">{currentYear}</h2>
-                <p>از این سال یک آهنگ را برای فهرست نهایی‌ات انتخاب کن.</p>
-              </div>
-              <div className="music-progress-count">
-                <strong dir="ltr">{String(Math.max(currentIndex, 0) + 1).padStart(2, '0')}</strong>
-                <span>از {RAP_YEARS.length} سال</span>
-              </div>
-            </div>
-            <div className="music-progress-track" aria-label="پیشرفت انتخاب سالانه">
-              <i style={{ width: ((Math.max(currentIndex, 0) + 1) / RAP_YEARS.length) * 100 + '%' }} />
-            </div>
-            <div className="music-shortlist-note">
-              نامزدهای هر سال از یک فهرست انتخابی آمده‌اند. برای شنیدن، روی تصویر آهنگ بزن و پیش‌نمایش ۳۰ ثانیه‌ای را همین‌جا پخش کن.
-              {loadingPreviews && <span className="music-loading-label"> در حال آماده‌سازی پیش‌نمایش‌ها…</span>}
-            </div>
-            <div className="music-song-grid">
-              {currentSongs.map((song, index) => {
-                const matches = musicPreviews[song.id]?.matches || [];
-                const selectedSourceIndex = Math.min(alternateSources[song.id] || 0, matches.length - 1);
-                const source = matches[selectedSourceIndex];
-                const isPlaying = activeSongId === song.id && source;
-                const hue = (song.year * 19 + index * 37) % 360;
-
-                return (
-                  <article className="music-song-card" key={song.id}>
-                    <div className="music-song-number" dir="ltr">{String(index + 1).padStart(2, '0')}</div>
-                    <div className="music-song-cover" style={{ '--cover-hue': hue }}>
-                      {source?.thumbnail ? (
-                        <Image
-                          src={source.thumbnail}
-                          alt={'Cover image for ' + song.title}
-                          width={92}
-                          height={92}
-                          unoptimized
-                        />
-                      ) : (
-                        <div className="music-cover-fallback" aria-label={'Artwork placeholder for ' + song.title}>
-                          <span>♫</span>
-                          <small>{song.title}</small>
-                        </div>
-                      )}
-                      <button
-                        className="music-cover-play"
-                        type="button"
-                        onClick={() => source && setActiveSongId(song.id)}
-                        disabled={!source}
-                        aria-label={source ? 'Play a 30 second preview of ' + song.title : 'Preview unavailable for ' + song.title}
-                      >
-                        <span aria-hidden="true">{source ? '▶' : '…'}</span>
-                        <small>{source ? '۳۰ ثانیه پخش' : loadingPreviews ? 'در حال بارگذاری' : 'پیش‌نمایش موجود نیست'}</small>
-                      </button>
-                    </div>
-                    <div className="music-song-copy" dir="ltr">
-                      <h3>{song.title}</h3>
-                      <p>{song.artist}</p>
-                      <span>{song.year === 2026 ? '2026 · ongoing' : song.year}</span>
-                    </div>
-                    {source && isPlaying && (
-                      <div className="music-inline-player">
-                        <iframe
-                          key={source.videoId}
-                          src={'https://www.youtube-nocookie.com/embed/' + source.videoId + '?autoplay=1&playsinline=1&rel=0&start=0&end=30'}
-                          title={'30 second preview: ' + song.title + ' by ' + song.artist}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allowFullScreen
-                        />
-                        <div className="music-inline-player-caption" dir="rtl">
-                          <span>پیش‌نمایش از YouTube · {source.title}</span>
-                          <button type="button" onClick={() => setActiveSongId('')}>بستن پخش</button>
-                        </div>
-                      </div>
-                    )}
-                    {matches.length > 1 && (
-                      <label className="music-source-choice" dir="ltr">
-                        <span>Video source</span>
-                        <select
-                          value={selectedSourceIndex}
-                          onChange={(event) => setAlternateSources((old) => ({ ...old, [song.id]: Number(event.target.value) }))}
-                          aria-label={'Choose a video preview for ' + song.title}
-                        >
-                          {matches.map((match, matchIndex) => (
-                            <option key={match.videoId} value={matchIndex}>{match.title}</option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <div className="music-song-links" dir="ltr">
-                      <a href={youtubeSearch(song)} target="_blank" rel="noreferrer" aria-label={'Search ' + song.title + ' on YouTube'}>YouTube search ↗</a>
-                      <a href={soundcloudSearch(song)} target="_blank" rel="noreferrer" aria-label={'Search ' + song.title + ' on SoundCloud'}>SoundCloud ↗</a>
-                    </div>
-                    <button className="music-pick-button" onClick={() => chooseSong(song.id)}>
-                      انتخاب این آهنگ
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-            <div className="music-round-footer">
-              <span>{completeCount} سال انتخاب شده</span>
-              <button className="music-text-button" onClick={resetGame}>شروع دوباره</button>
-            </div>
-          </section>
+          <RapYearRound
+            key={currentYear}
+            songs={playableByYear[currentYear]}
+            year={currentYear}
+            yearIndex={currentIndex}
+            yearCount={RAP_YEARS.length}
+            onPick={chooseSong}
+            onReset={resetGame}
+          />
         )}
 
         {game.phase === 'rank' && (
@@ -553,7 +419,7 @@ export default function RapBracket() {
             )}
             <div className="music-rank-actions">
               <button className="button music-primary" onClick={finishRanking} disabled={!allRanked()}>ثبت سه انتخاب</button>
-              <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب‌های سالانه</button>
+              <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب آخرین سال</button>
             </div>
           </section>
         )}
@@ -581,7 +447,7 @@ export default function RapBracket() {
               {!shareView && <button className="button music-secondary" onClick={shareToInstagram}>اشتراک با Instagram</button>}
               {!shareView && <button className="music-text-button" onClick={copyShareLink}>کپی پیوند نتیجه</button>}
               {shareView && <button className="button music-primary" onClick={resetGame}>ساخت انتخاب خودم</button>}
-              {!shareView && <button className="music-text-button" onClick={editPicks}>ویرایش انتخاب‌ها</button>}
+              {!shareView && <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب آخرین سال</button>}
             </div>
             <div className="music-winners-heading">
               <h3>برندگان سالانه</h3>
