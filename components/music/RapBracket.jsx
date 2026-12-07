@@ -1,29 +1,24 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import RapYearRound from './RapYearRound';
 import Shell from '@/components/arcade/Shell';
 import { useArcade } from '@/components/arcade/Provider';
-import { RAP_BY_YEAR, RAP_YEARS, RAP_SONGS, RAP_CHART_DATE } from '@/data/music/rap-catalog';
+import { RAP_ALTERNATES_BY_YEAR, RAP_BY_YEAR, RAP_YEARS, RAP_SONGS, RAP_CHART_DATE } from '@/data/music/rap-catalog';
 
 const STORAGE_KEY = 'farsidle:music:persian-rap:v1';
 const FIRST_YEAR = RAP_YEARS[0];
 const EMPTY = { phase: 'intro', name: '', startYear: FIRST_YEAR, winners: {}, top3: [] };
 const rankLabels = ['اول', 'دوم', 'سوم'];
+const GAME_URL = 'https://farsidle.com/music';
 
 function yearsFrom(year) {
   return RAP_YEARS.slice(Math.max(0, RAP_YEARS.indexOf(year)));
 }
 const songById = new Map(RAP_SONGS.map((song) => [song.id, song]));
 const cleanName = (name) => String(name || '').trim().slice(0, 24);
-
-function toBase64Url(value) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
-  let binary = '';
-  bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-}
 
 function fromBase64Url(value) {
   try {
@@ -62,69 +57,153 @@ function winnerList(winners) {
   return RAP_YEARS.map((year) => songById.get(winners?.[year])).filter(Boolean);
 }
 
-async function makeCardBlob(name, top3) {
+function fitLine(ctx, text, x, y, width) {
+  if (ctx.measureText(text).width <= width) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const letters = Array.from(text);
+  while (letters.length && ctx.measureText(letters.join('') + '…').width > width) letters.pop();
+  ctx.fillText(letters.join('') + '…', x, y);
+}
+
+async function makeCardBlob(name, top3, winners) {
   await document.fonts?.ready;
+
   const canvas = document.createElement('canvas');
+  const columns = winners.length > 7 ? 2 : 1;
+  const rows = Math.ceil(winners.length / columns);
+  const left = 52;
+  const contentWidth = 976;
+  const listTop = 444;
+  const rowHeight = 65;
   canvas.width = 1080;
-  canvas.height = 1350;
+  canvas.height = listTop + rows * rowHeight + 126;
+
   const ctx = canvas.getContext('2d');
-  const background = ctx.createLinearGradient(0, 0, 1080, 1350);
-  background.addColorStop(0, '#22303d');
-  background.addColorStop(0.55, '#182129');
-  background.addColorStop(1, '#0f151b');
+  const ivory = '#fff8ec';
+  const muted = '#c3b4c8';
+  const accent = '#ecff9b';
+  const background = ctx.createLinearGradient(0, 0, 950, canvas.height);
+  background.addColorStop(0, '#30163d');
+  background.addColorStop(0.55, '#1d1425');
+  background.addColorStop(1, '#110f18');
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, 1080, 1350);
-  ctx.fillStyle = '#a6c6bd';
-  ctx.globalAlpha = 0.18;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // The record echoes the music page and keeps the title clear at thumbnail size.
+  ctx.save();
+  ctx.translate(974, 94);
+  for (const radius of [45, 53, 70, 91, 111, 117, 141, 153, 178, 195]) {
+    ctx.strokeStyle = '#dfb8df38';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#a26bc059';
   ctx.beginPath();
-  ctx.arc(940, 180, 250, 0, Math.PI * 2);
+  ctx.arc(0, 0, 44, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = '#b9a27a';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(54, 54, 972, 1242);
-  ctx.fillStyle = '#d2bd91';
-  ctx.font = '600 28px Vazirmatn, sans-serif';
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = accent;
+  ctx.font = '800 24px Vazirmatn, sans-serif';
+  ctx.fillText('FARSIDLE  /  MUSIC', left, 54);
+  ctx.fillStyle = ivory;
+  ctx.font = '900 68px Vazirmatn, sans-serif';
+  ctx.fillText('PERSIAN RAP', left, 138);
+  ctx.direction = 'rtl';
   ctx.textAlign = 'left';
+  ctx.font = '600 31px Vazirmatn, sans-serif';
+  fitLine(ctx, 'به انتخاب ' + name, left, 183, 650);
   ctx.direction = 'ltr';
-  ctx.fillText('FARSIDLE  /  PERSIAN RAP', 94, 138);
-  ctx.fillStyle = '#f4f0e8';
-  ctx.font = '700 62px Vazirmatn, sans-serif';
-  ctx.fillText('My Persian rap top ' + top3.length, 94, 275);
-  ctx.fillStyle = '#b8c2c9';
-  ctx.font = '500 31px Vazirmatn, sans-serif';
+
+  const rankHeading = top3.length === 1 ? 'WINNER' : 'TOP ' + top3.length;
+  ctx.fillStyle = accent;
+  ctx.font = '800 20px Vazirmatn, sans-serif';
+  ctx.fillText(rankHeading, left, 230);
+
+  const gap = 12;
+  const winningWidth = top3.length === 1 ? contentWidth : 344;
+  const otherWidth = (contentWidth - winningWidth - gap * (top3.length - 1)) / Math.max(1, top3.length - 1);
+  top3.forEach((song, index) => {
+    const first = index === 0;
+    const width = first ? winningWidth : otherWidth;
+    const x = first ? left : left + winningWidth + gap + (index - 1) * (otherWidth + gap);
+    const y = 245;
+    ctx.fillStyle = first ? accent : '#3b2948';
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, 126, 18);
+    ctx.fill();
+    ctx.fillStyle = first ? '#383a1e' : accent;
+    ctx.font = '800 21px Vazirmatn, sans-serif';
+    ctx.fillText('0' + (index + 1) + '  /  ' + song.year, x + 17, y + 29);
+    ctx.fillStyle = first ? '#201929' : ivory;
+    ctx.font = '900 29px Vazirmatn, sans-serif';
+    fitLine(ctx, song.title, x + 17, y + 69, width - 34);
+    ctx.fillStyle = first ? '#383a1e' : muted;
+    ctx.font = '600 21px Vazirmatn, sans-serif';
+    fitLine(ctx, song.artist, x + 17, y + 101, width - 34);
+  });
+
+  ctx.fillStyle = accent;
+  ctx.font = '800 22px Vazirmatn, sans-serif';
+  ctx.fillText('YEARLY PICKS', left, 421);
+  const firstYear = winners[0]?.year;
+  const lastYear = winners.at(-1)?.year;
+  const range = firstYear === lastYear ? String(firstYear) : firstYear + '–' + lastYear;
+  ctx.fillStyle = muted;
+  ctx.textAlign = 'right';
+  ctx.fillText(range, left + contentWidth, 421);
+  ctx.textAlign = 'left';
+
+  const columnGap = 24;
+  const columnWidth = (contentWidth - (columns - 1) * columnGap) / columns;
+  winners.forEach((song, index) => {
+    const x = left + Math.floor(index / rows) * (columnWidth + columnGap);
+    const y = listTop + (index % rows) * rowHeight;
+    ctx.fillStyle = index % 2 ? '#ffffff09' : '#ffffff13';
+    ctx.beginPath();
+    ctx.roundRect(x, y, columnWidth, 59, 10);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.font = '800 23px Vazirmatn, sans-serif';
+    ctx.fillText(String(song.year), x + 14, y + 37);
+    ctx.fillStyle = ivory;
+    ctx.font = '800 23px Vazirmatn, sans-serif';
+    fitLine(ctx, song.title, x + 91, y + 25, columnWidth - 105);
+    ctx.fillStyle = muted;
+    ctx.font = '600 18px Vazirmatn, sans-serif';
+    fitLine(ctx, song.artist, x + 91, y + 47, columnWidth - 105);
+  });
+
+  const footerTop = canvas.height - 102;
+  ctx.fillStyle = '#ffffff27';
+  ctx.fillRect(left, footerTop, contentWidth, 1);
+  ctx.fillStyle = ivory;
+  ctx.font = '800 29px Vazirmatn, sans-serif';
+  ctx.fillText('farsidle.com/music', left, footerTop + 58);
+  ctx.fillStyle = accent;
   ctx.textAlign = 'right';
   ctx.direction = 'rtl';
-  ctx.fillText('انتخاب ' + (name || 'بازیکن'), 986, 352);
-  const ranks = ['01', '02', '03'];
-  top3.forEach((song, index) => {
-    const y = 500 + index * 225;
-    ctx.fillStyle = '#d2bd91';
-    ctx.font = '700 45px Vazirmatn, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.direction = 'ltr';
-    ctx.fillText(ranks[index], 96, y);
-    ctx.fillStyle = '#f4f0e8';
-    ctx.font = '700 44px Vazirmatn, sans-serif';
-    ctx.fillText(song?.title || '—', 200, y);
-    ctx.fillStyle = '#b8c2c9';
-    ctx.font = '500 29px Vazirmatn, sans-serif';
-    ctx.fillText(song?.artist || '', 200, y + 55);
-    ctx.fillStyle = '#839099';
-    ctx.font = '500 23px Vazirmatn, sans-serif';
-    ctx.fillText(String(song?.year || ''), 200, y + 101);
-    ctx.strokeStyle = '#ffffff26';
-    ctx.beginPath();
-    ctx.moveTo(96, y + 134);
-    ctx.lineTo(984, y + 134);
-    ctx.stroke();
-  });
-  ctx.fillStyle = '#d2bd91';
-  ctx.font = '500 26px Vazirmatn, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.direction = 'ltr';
-  ctx.fillText('farsidle.com/music', 96, 1218);
-  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  ctx.font = '800 28px Vazirmatn, sans-serif';
+  ctx.fillText('انتخاب تو چیه؟', left + contentWidth, footerTop + 58);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return { blob, width: canvas.width, height: canvas.height };
+}
+
+function downloadShareCard(file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 export default function RapBracket() {
@@ -135,6 +214,7 @@ export default function RapBracket() {
   const [shareView, setShareView] = useState(false);
   const [chosenYear, setChosenYear] = useState(FIRST_YEAR);
   const [reviewYear, setReviewYear] = useState(null);
+  const [shareCard, setShareCard] = useState(null);
   const runYears = useMemo(() => yearsFrom(game.startYear), [game.startYear]);
   const winners = useMemo(
     () => winnerList(game.winners).filter((song) => runYears.includes(song.year)),
@@ -144,7 +224,6 @@ export default function RapBracket() {
   const currentYear = runYears[currentIndex];
   const rankCount = Math.min(3, runYears.length);
   const rankedSongs = (game.top3 || []).map((id) => songById.get(id)).filter(Boolean);
-  const shareText = cleanName(game.name) + ' انتخاب‌هایش از رپ فارسی را ثبت کرد.';
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const query = new URLSearchParams(window.location.search);
@@ -260,71 +339,61 @@ export default function RapBracket() {
     window.history.replaceState(null, '', window.location.pathname);
   }
 
-  function makeShareUrl() {
-    const payload = {
-      version: 2,
-      name: cleanName(game.name) || 'بازیکن',
-      startYear: game.startYear,
-      winners: runYears.map((year) => game.winners[year]),
-      top3: game.top3,
+  useEffect(() => {
+    if (game.phase !== 'result' || shareView) return;
+    let cancelled = false;
+    let previewUrl;
+    const topSongs = game.top3.map((id) => songById.get(id)).filter(Boolean);
+    makeCardBlob(cleanName(game.name) || 'بازیکن', topSongs, winners)
+      .then(({ blob, width, height }) => {
+        if (cancelled) return;
+        if (!blob) throw new Error('Share image unavailable');
+        const file = new File([blob], 'farsidle-persian-rap-picks.png', { type: 'image/png' });
+        previewUrl = URL.createObjectURL(file);
+        setShareCard({ game, file, previewUrl, width, height });
+      })
+      .catch(() => {
+        if (!cancelled) setToast('ساخت تصویر انتخاب‌ها انجام نشد.');
+      });
+    return () => {
+      cancelled = true;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
-    const url = new URL(window.location.href);
-    url.search = '?share=' + toBase64Url(payload);
-    return url.toString();
-  }
+  }, [game, shareView, winners]);
+
+  const currentCard = shareCard?.game === game ? shareCard : null;
+  const shareFile = currentCard?.file;
 
   async function shareResults() {
+    if (!shareFile) return;
+    const share = { files: [shareFile], text: GAME_URL };
     try {
-      const url = makeShareUrl();
-      const text = shareText;
-      if (navigator.share) await navigator.share({ title: 'انتخاب رپ سال فارسیدل', text, url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setToast('پیوند نتیجه کپی شد.');
-      }
-    } catch (error) {
-      if (error?.name !== 'AbortError') setToast('اشتراک‌گذاری انجام نشد؛ پیوند را کپی کن.');
-    }
-  }
-
-  async function shareToInstagram() {
-    try {
-      const blob = await makeCardBlob(cleanName(game.name) || 'بازیکن', rankedSongs);
-      if (!blob) throw new Error('Could not create image');
-      const file = new File([blob], 'farsidle-persian-rap-top-3.png', { type: 'image/png' });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: 'انتخاب من از رپ فارسی',
-          text: cleanName(game.name) + ' — انتخاب رپ سال فارسیدل',
-          files: [file],
-        });
+      if (navigator.share && navigator.canShare?.(share)) {
+        await navigator.share(share);
         return;
       }
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = file.name;
-      link.click();
-      URL.revokeObjectURL(link.href);
-      setToast('کارت ذخیره شد؛ آن را در اینستاگرام منتشر کن.');
     } catch (error) {
-      if (error?.name !== 'AbortError') setToast('ساخت کارت اشتراک‌گذاری انجام نشد.');
+      if (error?.name === 'AbortError') return;
     }
+    downloadShareCard(shareFile);
+    setToast('تصویر انتخاب‌ها ذخیره شد.');
   }
 
-  async function copyShareLink() {
+  async function copyGameLink() {
     try {
-      await navigator.clipboard.writeText(makeShareUrl());
-      setToast('پیوند نتیجه کپی شد.');
+      await navigator.clipboard.writeText(GAME_URL);
+      setToast('پیوند بازی کپی شد.');
     } catch {
       setToast('مرورگر اجازهٔ کپی خودکار نداد.');
     }
   }
 
   const xShare = () => {
-    const text = shareText;
+    if (!shareFile) return;
+    downloadShareCard(shareFile);
     window.open(
       'https://twitter.com/intent/tweet?' +
-        new URLSearchParams({ text, url: makeShareUrl() }).toString(),
+        new URLSearchParams({ url: GAME_URL }).toString(),
       '_blank',
       'noopener,noreferrer',
     );
@@ -355,7 +424,7 @@ export default function RapBracket() {
             <div className="music-section-heading">
               <span className="music-step">پیش از شروع</span>
               <h2>یک سفر در رپ فارسی</h2>
-              <p>در هر سال پنج ثانیه از هر نامزد را بشنو و یک آهنگ را انتخاب کن.</p>
+              <p>در هر سال ده ثانیه از آهنگ‌های فهرست اصلی را بشنو. بعد می‌توانی آهنگ‌های بیشتری گوش بدهی و برنده را انتخاب کنی.</p>
             </div>
             <div className="music-roots-note">
               <strong>یادداشت ریشه‌ها</strong>
@@ -399,6 +468,7 @@ export default function RapBracket() {
           <RapYearRound
             key={currentYear}
             songs={RAP_BY_YEAR[currentYear]}
+            alternates={RAP_ALTERNATES_BY_YEAR[currentYear] ?? []}
             year={currentYear}
             yearIndex={currentIndex}
             yearCount={runYears.length}
@@ -462,15 +532,26 @@ export default function RapBracket() {
               ))}
             </div>
             <div className="music-result-actions">
-              {!shareView && <button className="button music-primary" onClick={shareResults}>اشتراک‌گذاری نتیجه</button>}
-              {!shareView && <button className="button music-secondary" onClick={xShare}>انتشار در X</button>}
-              {!shareView && <button className="button music-secondary" onClick={shareToInstagram}>اشتراک با Instagram</button>}
-              {!shareView && <button className="music-text-button" onClick={copyShareLink}>کپی پیوند نتیجه</button>}
+              {!shareView && <button className="button music-primary" onClick={shareResults} disabled={!shareFile}>اشتراک‌گذاری تصویر</button>}
+              {!shareView && <button className="button music-secondary" onClick={xShare} disabled={!shareFile}>ذخیرهٔ تصویر و باز کردن X</button>}
+              {!shareView && <button className="music-text-button" onClick={copyGameLink}>کپی پیوند بازی</button>}
               <button className={shareView ? 'button music-primary' : 'music-text-button'} onClick={resetGame}>
                 {shareView ? 'ساخت انتخاب خودم' : 'شروع دوباره'}
               </button>
               {!shareView && <button className="music-text-button" onClick={editPicks}>بازبینی انتخاب آخرین سال</button>}
             </div>
+            {currentCard && (
+              <details className="music-share-preview">
+                <summary>پیش‌نمایش تصویر اشتراک‌گذاری</summary>
+                <Image
+                  src={currentCard.previewUrl}
+                  alt="تصویر انتخاب‌های سالانه و آهنگ‌های برتر رپ فارسی"
+                  width={currentCard.width}
+                  height={currentCard.height}
+                  unoptimized
+                />
+              </details>
+            )}
             <div className="music-winners-heading">
               <h3>برندگان سالانه</h3>
               <span>{winners.length} انتخاب</span>
@@ -490,7 +571,7 @@ export default function RapBracket() {
           <p>
             آهنگ‌ها بر اساس سال انتشار میلادی و تعداد بازدید ثبت‌شده در یوتیوب تا
             {' '}<bdi>{RAP_CHART_DATE}</bdi>{' '}مرتب شده‌اند. برای هر آهنگ، پربازدیدترین نسخهٔ پیدا‌شده با امکان پخش در سایت در نظر گرفته شده است.
-            آمار پلتفرم‌های دیگر در این رتبه‌بندی وارد نشده است. فهرست سال‌های ۲۰۰۴ و ۲۰۰۵ کوتاه‌تر است چون آرشیو آن‌ها کامل نیست.
+            از سال ۲۰۰۷ در فهرست اصلی هر سال حداکثر دو قطعه از هر هنرمند قرار دارد. گزینه‌های بیشتر در مرحلهٔ انتخاب همان سال در دسترس‌اند.
           </p>
           <div>
             <a href="https://openaccess.city.ac.uk/id/eprint/4769/1/Migrating%20Musics%20Author%20Final%20Version%20Nooshin.pdf" target="_blank" rel="noreferrer">پژوهش دربارهٔ موسیقی مهاجر و رپ ایرانی ↗</a>

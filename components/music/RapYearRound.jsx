@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 const REVEAL_MS = 1450;
-const REEL_SECONDS = 5;
-const REPLAY_SECONDS = 25;
+const REEL_SECONDS = 10;
+const REPLAY_SECONDS = 60;
 const CLIP_START = 20;
 const viewCount = new Intl.NumberFormat('fa-IR');
 let youtubeApi;
@@ -45,8 +45,9 @@ function loadYouTube() {
 function Cover({ song }) {
   const [failed, setFailed] = useState(false);
   const video = song.videos[0];
+  const hue = Array.from(song.id).reduce((value, char) => (value * 31 + char.charCodeAt(0)) % 360, 0);
   return (
-    <div className="music-art" style={{ '--cover-hue': (song.year * 23 + Number(song.id.slice(-2)) * 41) % 360 }}>
+    <div className="music-art" style={{ '--cover-hue': hue }}>
       {video && !failed ? (
         <Image src={'https://i.ytimg.com/vi/' + video + '/hqdefault.jpg'} alt="" width={480} height={360} unoptimized onError={() => setFailed(true)} />
       ) : <span aria-hidden="true">♫</span>}
@@ -54,7 +55,30 @@ function Cover({ song }) {
   );
 }
 
-export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick, onReset }) {
+function VoteGrid({ songs, onPlay, onPick }) {
+  return (
+    <div className="music-vote-grid">
+      {songs.map((entry) => (
+        <article className="music-vote-card" key={entry.id}>
+          <Cover song={entry} />
+          <div dir="ltr">
+            <h3>{entry.title}</h3>
+            <p>{entry.artist}</p>
+            <p dir="rtl" className="music-vote-views">{viewCount.format(entry.views)} بازدید در یوتیوب</p>
+          </div>
+          <div className="music-vote-actions">
+            <button type="button" className="music-stage-button" onClick={() => onPlay(entry)} aria-label={'پخش ' + entry.title}>
+              ▶ <span>۱ دقیقه</span>
+            </button>
+            <button type="button" className="music-stage-button music-stage-pick" onClick={() => onPick(entry.id)}>انتخاب</button>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export default function RapYearRound({ songs, alternates, year, yearIndex, yearCount, onPick, onReset }) {
   const [stage, setStage] = useState('reveal');
   const [index, setIndex] = useState(0);
   const [replay, setReplay] = useState(null);
@@ -275,24 +299,16 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
       )}
       {stage === 'vote' && (
         <>
-          <div className="music-vote-grid">
-            {songs.map((entry) => (
-              <article className="music-vote-card" key={entry.id}>
-                <Cover song={entry} />
-                <div dir="ltr">
-                  <h3>{entry.title}</h3>
-                  <p>{entry.artist}</p>
-                  <p dir="rtl" className="music-vote-views">{viewCount.format(entry.views)} بازدید در یوتیوب</p>
-                </div>
-                <div className="music-vote-actions">
-                  <button type="button" className="music-stage-button" onClick={() => playPreview(entry)} aria-label={'پخش ' + entry.title}>
-                    ▶ <span>۲۵ ثانیه</span>
-                  </button>
-                  <button type="button" className="music-stage-button music-stage-pick" onClick={() => onPick(entry.id)}>انتخاب</button>
-                </div>
-              </article>
-            ))}
-          </div>
+          <VoteGrid songs={songs} onPlay={playPreview} onPick={onPick} />
+          {alternates.length > 0 && (
+            <section className="music-alternate-picks" aria-labelledby="music-alternate-heading">
+              <header className="music-stage-vote-heading">
+                <h3 id="music-alternate-heading">گزینه‌های بیشتر</h3>
+                <p>این آهنگ‌ها را هم می‌توانی گوش بدهی و به‌عنوان برندهٔ سال انتخاب کنی.</p>
+              </header>
+              <VoteGrid songs={alternates} onPlay={playPreview} onPick={onPick} />
+            </section>
+          )}
           <button type="button" className="music-text-button music-round-reset" onClick={onReset}>شروع دوباره</button>
         </>
       )}
