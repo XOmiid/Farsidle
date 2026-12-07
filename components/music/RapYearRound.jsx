@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import YouTubeClip from './YouTubeClip';
 import { RAP_AUDIO } from '@/data/music/rap-audio';
 
 const PREVIEW_SECONDS = 10;
@@ -163,19 +164,22 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
   const sequence = useRef(0);
   const revealing = index < songs.length;
   const song = songs[index];
-  const hasPreviews = songs.some((entry) => RAP_AUDIO[entry.id]);
 
   useEffect(() => {
     round.current?.scrollIntoView({ block: 'start' });
   }, []);
 
   const startClip = useCallback((entry, seconds) => {
-    const source = RAP_AUDIO[entry.id];
-    if (!source) {
+    const audio = RAP_AUDIO[entry.id];
+    const sources = [
+      ...(audio ? [{ provider: 'soundcloud', ...audio }] : []),
+      ...entry.videos.map((videoId) => ({ provider: 'youtube', videoId, start: 30 })),
+    ];
+    if (!sources.length) {
       setIdle(entry.id);
       return;
     }
-    const clip = { key: sequence.current++, song: entry, source, seconds };
+    const clip = { key: sequence.current++, song: entry, sources, source: sources[0], seconds };
     currentClip.current = clip;
     setPlayback({ clip, status: 'loading', elapsed: 0 });
   }, []);
@@ -207,6 +211,13 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
 
   const finishClip = useCallback((clip, status) => {
     if (currentClip.current !== clip) return;
+    if (status === 'error' && clip.sources.length > 1) {
+      const sources = clip.sources.slice(1);
+      const retry = { ...clip, key: sequence.current++, sources, source: sources[0] };
+      currentClip.current = retry;
+      setPlayback({ clip: retry, status: 'loading', elapsed: 0 });
+      return;
+    }
     currentClip.current = null;
     setPlayback(null);
     setIdle(status === 'error' ? clip.song.id : null);
@@ -239,6 +250,8 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
     }
   }
 
+  const Player = playback?.clip.source.provider === 'youtube' ? YouTubeClip : AudioClip;
+
   return (
     <section ref={round} className="music-round-stage" aria-label={'انتخاب رپ سال ' + year}>
       <header className="music-round-heading">
@@ -258,7 +271,7 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
               {revealing ? 'آهنگ بعدی' : 'توقف پخش'}
             </button>
           </div>
-          <AudioClip
+          <Player
             key={playback.clip.key}
             clip={playback.clip}
             onFinish={finishClip}
@@ -269,12 +282,10 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
           {playback.status === 'blocked' && <p role="status">برای شروع صدا، دکمهٔ پخش را بزن.</p>}
         </div>
       )}
-      {!hasPreviews && <p className="music-audio-message">برای این سال هنوز پیش‌نمایش صوتی در دسترس نیست.</p>}
-      {hasPreviews && idle && !revealing && <p role="status" className="music-audio-message">پخش این قطعه در دسترس نیست.</p>}
+      {idle && !revealing && <p role="status" className="music-audio-message">پخش این قطعه انجام نشد. دوباره امتحان کن.</p>}
       <div className="music-vote-grid">
         {songs.slice(0, revealing ? index + 1 : songs.length).map((entry) => {
           const active = revealing ? song.id === entry.id : playback?.clip.song.id === entry.id;
-          const available = Boolean(RAP_AUDIO[entry.id]);
           return (
             <article
               className={'music-vote-card' + (active ? ' is-active' : '')}
@@ -287,9 +298,9 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
                   type="button"
                   className="music-card-play"
                   onClick={() => replay(entry)}
-                  disabled={!available || revealing}
+                  disabled={revealing}
                   aria-label={(active ? 'توقف ' : 'پخش ') + entry.title}
-                  title={available ? 'پخش دوباره' : 'پیش‌نمایش صوتی موجود نیست'}
+                  title={active ? 'توقف پخش' : 'پخش دوباره'}
                 >
                   <span aria-hidden="true">{active && !revealing ? '■' : '▶'}</span>
                 </button>
@@ -297,7 +308,6 @@ export default function RapYearRound({ songs, year, yearIndex, yearCount, onPick
               <div className="music-vote-track" dir="ltr">
                 <h3>{entry.title}</h3>
                 <p>{entry.artist}</p>
-                {!available && <small dir="rtl">پیش‌نمایش صوتی موجود نیست</small>}
               </div>
               <button
                 type="button"
