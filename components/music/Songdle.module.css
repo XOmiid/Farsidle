@@ -1,0 +1,194 @@
+.screen {
+  --song-accent: #c3edcd;
+  --song-panel: #202329;
+  width: min(100%, 670px);
+  margin: 30px auto;
+}
+.heading,
+.roundHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.heading {
+  padding: 22px 25px;
+  background: linear-gradient(115deg, #1b2026, #25312f);
+  border: 1px solid #485a54;
+  border-radius: 16px;
+}
+.heading h1 {
+  font-size: clamp(27px, 5vw, 36px);
+}
+.heading svg {
+  color: var(--song-accent);
+  flex: none;
+}
+.screen p,
+.screen small {
+  color: var(--muted);
+}
+.genres {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 14px;
+}
+.genres button,
+.secondary {
+  background: var(--song-panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+  min-height: 44px;
+}
+.genres button {
+  display: grid;
+  text-align: start;
+}
+.genres button[aria-pressed='true'] {
+  border-color: #648270;
+  color: var(--song-accent);
+  background: #26332f;
+}
+.genres small {
+  font-size: 11px;
+}
+.panel {
+  background: var(--song-panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(13px, 4vw, 24px);
+}
+.roundHeading h2 {
+  font-size: 18px;
+}
+.roundHeading p {
+  font-size: 12px;
+}
+.attempts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin-block: 14px;
+}
+.attempts li {
+  display: grid;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px;
+  line-height: 1.55;
+}
+.attempts li[aria-current='step'] {
+  background: #2e4238;
+  border-color: #6a927b;
+  color: var(--song-accent);
+}
+.attempts li[data-attempt='✓'] small {
+  color: var(--song-accent);
+}
+.attempts li[data-attempt='×'] small {
+  color: #ff9ea4;
+}
+.attempts small {
+  font-size: 11px;
+  min-height: 15px;
+}
+.listen,
+.primary {
+  color: #14291d;
+  background: var(--song-accent);
+  border-radius: 9px;
+  padding: 8px 14px;
+  min-height: 44px;
+  font-weight: 750;
+}
+.listen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 54px;
+}
+.guess,
+.result {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.guess input {
+  min-width: 0;
+  min-height: 45px;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 16px;
+}
+.matches,
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.matches button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  color: var(--ink);
+  background: #272d32;
+  border-radius: 7px;
+  min-height: 44px;
+  padding: 7px 10px;
+  margin-bottom: 4px;
+  text-align: start;
+}
+.matches button:hover,
+.matches li[aria-selected='true'] button {
+  background: #334039;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.actions > * {
+  flex: 1;
+}
+.result {
+  padding: 14px;
+  background: #27332e;
+  border-radius: 10px;
+}
+.credit {
+  font-size: 12px;
+}
+.result a {
+  text-decoration: underline;
+}
+.history {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.history li {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 390px) {
+  .genres button {
+    padding: 7px;
+  }
+  .genres small {
+    line-height: 1.4;
+  }
+}
